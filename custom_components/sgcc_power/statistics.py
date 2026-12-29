@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-_STABILITY_DAYS = 2
+_STABILITY_DAYS = 1
 _BASELINE_TOLERANCE = 0.01
 
 _STAT_KEY_ENERGY = "total_energy"

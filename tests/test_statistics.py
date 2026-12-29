@@ -46,21 +46,32 @@ def test_build_daily_stats_cumulative_and_stability() -> None:
     records, last_day, total = build_daily_stats(
         series, last_imported_day=None, running_total=0.0, today=date(2026, 10, 6)
     )
-    # 距今 ≥2 天的全部导入，sum 为逐日累计
+    # 距今 ≥ stability_days 天的全部导入，sum 为逐日累计
     assert [r["sum"] for r in records] == [2.0, 5.0, 9.0]
     assert last_day == "2026-10-03"
     assert total == 9.0
 
-    # 续跑：只导入游标之后、且距今 ≥2 天的
+    # 续跑：只导入游标之后、且距今 ≥ stability_days 天的
     records2, last2, total2 = build_daily_stats(
         series + [("2026-10-04", 1.0), ("2026-10-05", 1.0)],
         last_imported_day=last_day,
         running_total=total,
+        stability_days=2,
         today=date(2026, 10, 6),
     )
     assert [r["sum"] for r in records2] == [10.0]
     assert last2 == "2026-10-04"
     assert total2 == 10.0
+
+
+def test_default_stability_days_is_one() -> None:
+    series = [("2026-10-04", 1.0), ("2026-10-05", 1.0)]
+    records, last_day, total = build_daily_stats(
+        series, last_imported_day=None, running_total=0.0, today=date(2026, 10, 6)
+    )
+    assert [r["sum"] for r in records] == [1.0, 2.0]
+    assert last_day == "2026-10-05"
+    assert total == 2.0
 
 
 def test_baseline_outdated_detection() -> None:
