@@ -32,7 +32,11 @@ from .const import (
 )
 from .coordinator import SgccPowerDataCoordinator, SgccPowerRuntimeData
 from .models import AccountUsage
-from .statistics import estimated_month_cost
+from .statistics import (
+    estimated_month_cost,
+    year_to_date_charge,
+    year_to_date_usage,
+)
 
 KWH = UnitOfEnergy.KILO_WATT_HOUR
 CNY = "CNY"
@@ -252,9 +256,16 @@ class SgccPowerElectricitySensor(
 
     @property
     def native_value(self) -> float | None:
-        if self.entity_description.key == "current_month_cost":
+        key = self.entity_description.key
+        if key == "current_month_cost":
             return self._current_month_cost()
-        return self.entity_description.value_fn(self.usage) if self.usage else None
+        if not self.usage:
+            return None
+        if key == "current_year_usage":
+            return year_to_date_usage(self.usage)
+        if key == "current_year_charge":
+            return year_to_date_charge(self.usage, self._current_month_cost())
+        return self.entity_description.value_fn(self.usage)
 
     def _current_month_cost(self) -> float | None:
         """本月电费：优先官方 estiAmt，缺失时按配置口径估算。"""
@@ -326,7 +337,17 @@ class SgccPowerElectricitySensor(
             else:
                 attributes["口径"] = None
         if key in {"current_year_usage", "current_year_charge"}:
+            latest_bill = self.usage.latest_bill
             attributes["billing_year"] = self.usage.as_of.year
+            attributes["settled_through"] = (
+                latest_bill.month.strftime("%Y-%m") if latest_bill else None
+            )
+            attributes["includes_current_month"] = not self.usage.has_bill_for_month()
+            attributes["settled_bills_total"] = (
+                self.usage.current_year_usage
+                if key == "current_year_usage"
+                else self.usage.current_year_charge
+            )
         if key in {"account_balance", "amount_due"}:
             balance = self.usage.billing_account
             attributes["account_type"] = (

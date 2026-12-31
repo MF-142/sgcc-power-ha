@@ -431,6 +431,18 @@ class AccountUsage:
     def latest_bill(self) -> MonthlyBill | None:
         return self.monthly_bills[-1] if self.monthly_bills else None
 
+    def has_bill_for_month(self, today: date | None = None) -> bool:
+        """当月是否已经出现在已结算月度账单中。
+
+        上游年度接口（c51/f04）的 yearPq/yearAmt 只统计已出账月份，当月账单要
+        到下个月初才生成；未出账时年度合计不会变化，需要自行补入当月实时值。
+        """
+        today = today or self.as_of
+        return any(
+            bill.month.year == today.year and bill.month.month == today.month
+            for bill in self.monthly_bills
+        )
+
     def month_sum(self, field_name: str, today: date | None = None) -> float | None:
         """Sum one DailyReading field over the current calendar month."""
         today = today or self.as_of

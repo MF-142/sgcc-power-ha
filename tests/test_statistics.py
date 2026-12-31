@@ -2,13 +2,20 @@
 
 from datetime import date
 
-from custom_components.sgcc_power.models import DailyReading, PowerAccount
+from custom_components.sgcc_power.models import (
+    AccountUsage,
+    DailyReading,
+    MonthlyBill,
+    PowerAccount,
+)
 from custom_components.sgcc_power.statistics import (
     baseline_outdated,
     build_daily_stats,
     clean_series,
     cost_statistic_id,
     energy_statistic_id,
+    year_to_date_charge,
+    year_to_date_usage,
 )
 
 
@@ -282,3 +289,66 @@ def test_latest_data_age_days_via_usage() -> None:
     )
     assert usage.latest is not None
     assert (usage.as_of - usage.latest.day).days == 2
+
+
+def _year_usage(**overrides) -> AccountUsage:
+    values = dict(
+        account=_account(),
+        readings=(_r("20261201", 20.0), _r("20261230", 10.0)),
+        current_month_total=481.67,
+        as_of=date(2026, 12, 31),
+        monthly_bills=(
+            MonthlyBill(month=date(2026, 10, 1), usage=196.0, charge=109.37),
+            MonthlyBill(month=date(2026, 11, 1), usage=254.0, charge=141.73),
+        ),
+        current_year_usage=905.0,
+        current_year_charge=504.99,
+    )
+    values.update(overrides)
+    return AccountUsage(**values)
+
+
+def test_year_to_date_adds_unsettled_current_month() -> None:
+    """12 月未出账：年累计 = 上游已结算（1-11 月）+ 当月实时值。"""
+    usage = _year_usage()
+    assert usage.has_bill_for_month() is False
+    assert year_to_date_usage(usage) == 1386.67
+    assert year_to_date_charge(usage, 268.40) == 773.39
+
+
+def test_year_to_date_keeps_upstream_when_month_settled() -> None:
+    """当月账单已结算时不再叠加，避免重复计算。"""
+    usage = _year_usage(
+        monthly_bills=(
+            MonthlyBill(month=date(2026, 11, 1), usage=254.0, charge=141.73),
+            MonthlyBill(month=date(2026, 12, 1), usage=481.67, charge=268.40),
+        ),
+        current_year_usage=1386.67,
+        current_year_charge=773.39,
+    )
+    assert usage.has_bill_for_month() is True
+    assert year_to_date_usage(usage) == 1386.67
+    assert year_to_date_charge(usage, 268.40) == 773.39
+
+
+def test_year_to_date_fallbacks() -> None:
+    """当月总量缺失退回日读数求和；无当月电费则保留已结算合计。"""
+    usage = _year_usage(current_month_total=None, current_year_usage=None)
+    assert year_to_date_usage(usage) == 30.0
+    assert year_to_date_charge(_year_usage(current_year_charge=None), None) is None
+    # 上游年度合计为空、当月有数据时，年累计即当月值
+    assert year_to_date_charge(_year_usage(current_year_charge=None), 12.5) == 12.5
+
+
+def test_has_bill_for_month_compares_year() -> None:
+    """去年同月账单不能当作本月已结算。"""
+    usage = _year_usage(
+        as_of=date(2026, 1, 5),
+        monthly_bills=(MonthlyBill(month=date(2025, 1, 1), usage=7.0, charge=3.91),),
+    )
+    assert usage.has_bill_for_month() is False
+    settled = _year_usage(
+        as_of=date(2025, 1, 5),
+        monthly_bills=(MonthlyBill(month=date(2025, 1, 1), usage=7.0, charge=3.91),),
+    )
+    assert settled.has_bill_for_month() is True
