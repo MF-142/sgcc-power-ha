@@ -349,8 +349,26 @@ class StatisticsImporter:
                 value.pop(_STAT_KEY_COST, None)
 
     def _async_remove_cost_statistics(self, account_number: str) -> None:
-        # HA 2026.12+ removed async_remove_external_statistics; skip cleanup
-        _LOGGER.warning("skip cost stats cleanup for %s", account_number[-4:])
+        """电价改为 0（关闭成本）时，把已导入的成本统计一并移除。
+
+        HA 2026.12+ 移除了 async_remove_external_statistics，此时降级跳过清理，
+        避免电价变更或阶梯切换时整个统计回填因 ImportError 中断。
+        """
+        try:
+            from homeassistant.components.recorder.statistics import (
+                async_remove_external_statistics,
+            )
+        except ImportError:
+            _LOGGER.warning(
+                "当前 Home Assistant 已移除 async_remove_external_statistics，"
+                "跳过旧成本统计清理（户号尾号 %s）",
+                account_number[-4:],
+            )
+            return
+
+        async_remove_external_statistics(
+            self._hass, "sgcc_power", cost_statistic_id(account_number)
+        )
 
     async def async_import(self, usages: dict[str, AccountUsage]) -> None:
         """刷新成功后调用；单户号失败不影响其他户号与主数据链路。"""
